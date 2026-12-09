@@ -99,7 +99,7 @@ flowchart LR
 
 ## 快速开始
 
-要求 Node.js ≥ 18，无第三方依赖：
+要求 Node.js ≥ 20（CI 矩阵 20/22），无第三方依赖；命令按 bash 写法给出：
 
 ```bash
 node mock/run.mjs                    # 期望输出：mock ok（12 项检查通过）
@@ -114,7 +114,10 @@ python -m py_compile memory/*.py     # 记忆库语法检查
 
 ```bash
 node --test bridge/test/*.test.mjs             # 105 项
-node --test plugins/*/test*/*.test.mjs         # 4 个插件的单测
+node --test plugins/dsh-fold-diary/tests/*.test.mjs       # 4 个插件
+node --test plugins/dsh-research-probe/test/*.test.mjs
+node --test plugins/dsh-stage-guard/test/*.test.mjs
+node --test plugins/dsh-team-ops/test/*.test.mjs
 node mock/run.mjs                              # 端到端演示，12 项断言
 node scripts/check-sensitive.mjs               # 脱敏自检
 python -m py_compile memory/*.py               # 记忆库语法检查
