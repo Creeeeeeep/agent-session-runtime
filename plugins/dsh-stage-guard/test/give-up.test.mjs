@@ -1,3 +1,4 @@
+import '../../ci-diag.mjs';
 // 隔离自测：服务永远起不来时，5 次退避后必须停手，且只写一行 give-up。
 // 用必定退出的假 server、端口 5599，不碰真实舞台（5462/5463）。
 import { createGuard } from '../src/guard.mjs'

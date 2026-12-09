@@ -1,3 +1,4 @@
+import '../../ci-diag.mjs';
 // t195 单测：真文件系统、临时 stateRoot，不碰生产队伍目录。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

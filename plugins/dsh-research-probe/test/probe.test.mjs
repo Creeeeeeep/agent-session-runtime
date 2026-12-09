@@ -1,3 +1,4 @@
+import '../../ci-diag.mjs';
 // t496 单测：用桩 ctx 跑真实插件代码（DSH_HOME 指到临时目录），验证 a/b/d/c 的逻辑面。
 import fs from 'node:fs';
 import os from 'node:os';
