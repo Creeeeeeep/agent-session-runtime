@@ -127,7 +127,9 @@ python -m py_compile memory/*.py               # 记忆库语法检查
 - **未覆盖**：`jsonl-append`（由 atomic-jsonl 测试间接覆盖）、`governance`、`session-map`、
   `wake-snapshot-dedupe`——它们的入口依赖运行时上下文，见「已知限制」。
 
-CI 见 `.github/workflows/ci.yml`：push/PR 触发，Node 20/22 矩阵 + Python 3.12，超时 10 分钟。
+CI 见 `.github/workflows/ci.yml`：push/PR 触发，Node 20/22 矩阵，超时 10 分钟；ubuntu job 跑
+bridge 单测、mock、脱敏扫描与 `py_compile`，插件 4 套单测在 windows-latest 跑（插件目标是
+Windows 的进程/窗口语义）。
 
 ## 代码来源与许可
 

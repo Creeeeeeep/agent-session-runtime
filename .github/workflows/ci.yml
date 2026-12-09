@@ -10,7 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  # 跨平台部分：bridge 单测、mock、脱敏扫描、Python 语法。
+  core:
+    name: core (node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -39,12 +41,30 @@ jobs:
       - name: Bridge unit tests
         run: node --test bridge/test/*.test.mjs
 
+      - name: Python syntax check
+        run: python -m py_compile memory/mem.py memory/mem_core.py memory/redact.py
+
+  # 插件单测：这些插件目标是 Windows（进程/窗口/路径语义），放 windows-latest 跑。
+  plugins:
+    name: plugins (windows, node ${{ matrix.node-version }})
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
       - name: Plugin unit tests
+        shell: bash
         run: |
           node --test plugins/dsh-fold-diary/tests/*.test.mjs
           node --test plugins/dsh-research-probe/test/*.test.mjs
           node --test plugins/dsh-stage-guard/test/*.test.mjs
           node --test plugins/dsh-team-ops/test/*.test.mjs
-
-      - name: Python syntax check
-        run: python -m py_compile memory/mem.py memory/mem_core.py memory/redact.py
