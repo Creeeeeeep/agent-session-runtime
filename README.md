@@ -102,10 +102,32 @@ flowchart LR
 要求 Node.js ≥ 18，无第三方依赖：
 
 ```bash
-node mock/run.mjs                  # 期望输出：mock ok（12 项检查通过）
-node scripts/check-sensitive.mjs   # 脱敏自检，期望 0 命中
-python -m py_compile memory/*.py   # 记忆库语法检查
+node mock/run.mjs                    # 期望输出：mock ok（12 项检查通过）
+node --test bridge/test/*.test.mjs   # 桥接单元测试（105 项）
+node scripts/check-sensitive.mjs     # 脱敏自检，期望 0 命中
+python -m py_compile memory/*.py     # 记忆库语法检查
 ```
+
+## 测试
+
+只用 Node 内置的 `node:test` + `node:assert`，无第三方测试依赖：
+
+```bash
+node --test bridge/test/*.test.mjs             # 105 项
+node --test plugins/*/test*/*.test.mjs         # 4 个插件的单测
+node mock/run.mjs                              # 端到端演示，12 项断言
+node scripts/check-sensitive.mjs               # 脱敏自检
+python -m py_compile memory/*.py               # 记忆库语法检查
+```
+
+- **桥接**：`bridge/test/` 覆盖 23 个模块中的 **19 个** —— queue、failover、poller、injector、prompt、
+  host-client、atomic-jsonl、schema-tag、write-gate、structured-memory、memory-ledger、truncate-safe、
+  classify（recent-classify / memory-state / memory-status / evidence-miss）、model-prices、session-rollover、token-ledger；
+- **插件**：dsh-fold-diary、dsh-research-probe、dsh-stage-guard、dsh-team-ops 各一套；
+- **未覆盖**：`jsonl-append`（由 atomic-jsonl 测试间接覆盖）、`governance`、`session-map`、
+  `wake-snapshot-dedupe`——它们的入口依赖运行时上下文，见「已知限制」。
+
+CI 见 `.github/workflows/ci.yml`：push/PR 触发，Node 20/22 矩阵 + Python 3.12，超时 10 分钟。
 
 ## 代码来源与许可
 
