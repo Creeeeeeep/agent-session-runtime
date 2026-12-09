@@ -6,15 +6,15 @@
 
 | 插件 | 版本 | 作用 | 行数 |
 | --- | --- | --- | --- |
-| `agent-teams-bridge` | 0.1.0 | 把已有 DSH 会话挂进 AgentTeams 名单并派发任务 | 1,046 |
+| `agent-teams-bridge` | 0.1.0 | 把已有 DSH 会话挂进 AgentTeams 名单并派发任务 | 1,062 |
 | `dsh-team-ops` | 0.1.0 | 队伍/任务的创建、认领、改派等操作工具 | 480 |
-| `dsh-self-heal` | 0.2.0 | profile 清单 BOM 修复与过期 auth cookie 清理 | 1,754 |
-| `dsh-fold-diary` | 0.1.0 | 上下文压缩前写第一人称日记，长记忆的落盘仪式 | 1,076 |
-| `dsh-stage-guard` | 0.1.0 | 舞台进程/窗口自启与指数退避重拉 | 648 |
+| `dsh-self-heal` | 0.2.0 | profile 清单 BOM 修复与过期 auth cookie 清理 | 1,712 |
+| `dsh-fold-diary` | 0.1.0 | 上下文压缩前写第一人称日记，长记忆的落盘仪式 | 1,103 |
+| `dsh-stage-guard` | 0.1.0 | 舞台进程/窗口自启与指数退避重拉 | 673 |
 | `dsh-research-probe` | 0.1.0 | 检索探针工具 | 606 |
-| `dsh-report-discipline` | 0.1.0 | 工具回执纪律（防“说了没做”） | 174 |
+| `dsh-report-discipline` | 0.1.0 | 工具回执纪律（防“说了没做”） | 177 |
 
-合计 5,784 行（含各插件自带测试）；均无第三方依赖，只通过 DSH 插件 API 与宿主交互。
+合计 5,813 行（含各插件自带测试）；均无第三方依赖，只通过 DSH 插件 API 与宿主交互。
 
 ## 2. 全库插件来源表（52 个身份：自研 24 / 下载 28，其中下载+魔改 7）
 

@@ -617,7 +617,19 @@ export function apply(ctx) {
 
   const tool = (definition) => ctx.tools.register(definition)
 
-  tool({
+  tool(buildAgentTeamsAttachSessionTool(ctx))
+
+  tool(buildAgentTeamsDetachSessionTool(ctx))
+
+  tool(buildAgentTeamsListSessionsTool(ctx))
+
+  tool(buildAgentTeamsBridgeUiStatusTool(ctx))
+
+  note('plugin activated')
+}
+
+function buildAgentTeamsAttachSessionTool(ctx) {
+  return {
     name: 'agent_teams_attach_session',
     description: [
       'Attach an existing DSH session (a sidebar conversation or resident agent) to the current AgentTeams team as an extra member.',
@@ -725,9 +737,11 @@ export function apply(ctx) {
         message: `Attached ${memberName} (${sessionId}) to team ${team.id}. The captain can assign tasks to this member now.`,
       }
     },
-  })
+  }
+}
 
-  tool({
+function buildAgentTeamsDetachSessionTool(ctx) {
+  return {
     name: 'agent_teams_detach_session',
     description: 'Detach an existing-session member from the current AgentTeams team. The session itself is left untouched.',
     parameters: {
@@ -777,9 +791,11 @@ export function apply(ctx) {
         message: `Detached ${memberName} from team ${team.id}.`,
       }
     },
-  })
+  }
+}
 
-  tool({
+function buildAgentTeamsListSessionsTool(ctx) {
+  return {
     name: 'agent_teams_list_sessions',
     description: 'List attachable DSH sessions (live and persisted) together with their current live status.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -844,9 +860,11 @@ export function apply(ctx) {
       }
       return { sessions: rows }
     },
-  })
+  }
+}
 
-  tool({
+function buildAgentTeamsBridgeUiStatusTool(ctx) {
+  return {
     name: 'agent_teams_bridge_ui_status',
     description: 'Report whether the AgentTeams activity panel is patched to list teams from every workspace, and which bundle URLs were rewritten.',
     parameters: {
@@ -928,7 +946,5 @@ export function apply(ctx) {
       }
       return JSON.parse(JSON.stringify(value))
     },
-  })
-
-  note('plugin activated')
+  }
 }

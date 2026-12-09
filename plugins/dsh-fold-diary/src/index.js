@@ -18,7 +18,7 @@ import { promises as fsp } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 export const name = 'dsh-fold-diary'
-// t1104：`hookLiveAgents()` 读 `ctx.agents.list()`，服务可见性要显式声明；拿不到时仍只 warn 不 throw。
+// t1104：`hookLiveAgents(env, )` 读 `ctx.agents.list()`，服务可见性要显式声明；拿不到时仍只 warn 不 throw。
 export const inject = ['tools', 'agents']
 
 const DEFAULTS = {
@@ -425,7 +425,253 @@ export async function apply(ctx, rawConfig) {
   }
 
   // ---- 1. fold_diary 工具 -------------------------------------------------
-  const foldTool = toRegistryTool({
+  const foldTool = buildFoldTool(ctx, cfg, log)
+
+  try {
+    const dispose = ctx.tools.register(foldTool)
+    if (typeof dispose === 'function' && typeof ctx.effect === 'function') {
+      ctx.effect(() => () => { try { dispose() } catch { /* ignore */ } }, 'dsh-fold-diary: tool')
+    }
+  } catch (error) {
+    log('warn', `fold_diary 注册失败：${error?.message ?? error}`)
+  }
+
+  // ---- 2. compress 前拦一刀（fail-open） ----------------------------------
+  // t1072：同一 exec 只判定一次——插件级 ctx 与 agent.ctx 各挂一份时不会重复计数。
+  const SEEN_EXEC = new WeakSet()
+  const firstSight = (exec) => {
+    if (exec === null || typeof exec !== 'object') return true
+    if (SEEN_EXEC.has(exec)) return false
+    SEEN_EXEC.add(exec)
+    return true
+  }
+
+  const onPreExecute = (exec, next) => preExecuteHandler(env, exec, next)
+
+  // ---- 3. compress 之后兜底一行（第三人称，标 auto） -----------------------
+  const onPostExecute = (exec, result, next) => postExecuteHandler(env, exec, result, next)
+
+  // ---- t1130：作用域路由兜底（用 Cordis 的 global 监听） ---------------------
+  // 规则见 @deepseek-ai/dsh-scope/lib/index.js 的 `scopeTarget(base, key)`：
+  //   监听器 ctx 若带 scope tag，只有 tag === key 或 tag 在 key 的 ancestors 上才收得到。
+  // 插件 ctx 在 profile 层被打过 tag，队长的顶层会话不在它的子树里 → 插件级一律收不到：
+  // 这解释了「成员靠 agent.ctx 挂上后能 deny，而 plugin-level 从未 deny 过任何顶层调用、也没有 [auto]」。
+  // t1121 曾试图沿 `ctx.context` 找根，但 Cordis 的 Context 没有这个属性（父子是原型链，
+  // Context.extend() = Object.create(parent)），循环一次没进，静默失效（t1124 判定）。
+  // 正解：Cordis 的 dispatch 是 `hook.global || !filter || filter(...)`，带 { global: true }
+  // 的监听器根本不参与 scope 过滤（cordis @10043 / dsh-scope @11044）。SEEN_EXEC 保证双路只判一次。
+  ctx.on('tools/pre-execute', onPreExecute, { global: true })
+  ctx.on('tools/post-execute', onPostExecute, { global: true })
+
+  // t1099：`agent/created` 的载荷是 `{ agent, source, signal }`（见 @deepseek-ai/dsh-agent 的 announce），
+  // t1072 这里直接把它当 agent 用，`agent.ctx` 恒为 undefined ——「按 agent 挂」那条路其实一次都没挂上。
+  // 这里做两件事：① 正确解包载荷；② apply 时用 `ctx.agents.list()` 把「重启前就存在、不会再发 created」
+  // 的 agent 一并补挂（恢复出来的队长会话正是这一类）。
+  const HOOKED_AGENTS = new WeakSet()
+  const HOOKED_IDS = new Set()
+  /** 补挂「已经在跑」的 agent；没有列举 API 就明确留痕，不静默。quiet=true 只在真挂上时说话（定时器用）。 */
+
+  // ---- t1109：一次性诊断（默认关） ----------------------------------------
+  // 目的：把「队长会话为什么拿不到」判成三种互斥事实——①hasAgents=false（插件 ctx 没服务）、
+  // ②hooked 上但仍无 deny（事件到不了该 agent）、③pid 不同（agent 在另一个进程）。
+  const PROBE = cfg.probeAgents === true
+  /**
+   * t1109：兜底自愈——exec 上拿不到 agent 时，按线索去注册表里取；**只有 sessionId 完全一致才采用**。
+   * 取到就现场挂钩子，让本次 compress 就能参与 deny；不一致只记日志、不采用（宁可漏一次，不拦错人）。
+   */
+
+  try {
+    ctx.on('agent/created', (payload) => {
+      const agent = normalizeAgent(payload)
+      if (hookAgent(env, agent)) log('info', `已按 agent.ctx 挂钩子：${agentSessionId(agent)}`)
+    })
+  } catch (error) {
+    log('warn', `agent/created 监听注册失败（只能靠插件级 ctx 与启动时补挂）：${error?.message ?? error}`)
+  }
+  // t1099：重启恢复的会话不会再触发 agent/created，这里补一次。
+  const env = { ctx, cfg, log, PROBE, HOOKED_AGENTS, HOOKED_IDS, SEEN_EXEC, firstSight, onPreExecute, onPostExecute, hookAgent, hookLiveAgents, probe, agentBrief, probeAgents, healForExec, normalizeAgent, agentSessionId, warnGateOnce, sessionOf, sessionHints, resolveSession, describeExec, stateFor, writePluginLog, decideGate, markCompressAllowed, foldDiaryAvailability, DENY_REASON }
+  const hookedAtApply = hookLiveAgents(env, 'apply')
+  // t1109：apply 时立刻写一行诊断（只在 probeAgents 打开时）。
+  probeAgents(env, 'apply')
+
+  // t1106：GUI 恢复的队长会话，恢复发生在插件 apply 之前，那个 resume 的 created 插件收不到；
+  // 之后它也不会被重新创建/再发 created —— 两种时机都靠不住，所以定时做「差集补挂」。
+  // 去重靠 HOOKED_IDS/HOOKED_AGENTS，每轮只挂新出现的，重复调用是幂等的。
+  const HOOK_TIMER_MS = Number(cfg?.hookTimerMs) > 0 ? Number(cfg.hookTimerMs) : 5000
+  const NOAGENT_WARN_MS = Number(cfg?.noAgentWarnMs) > 0 ? Number(cfg.noAgentWarnMs) : 30000
+  const startedAt = Date.now()
+  let hookedEver = hookedAtApply > 0 || HOOKED_IDS.size > 0
+  let noAgentWarned = false
+  let probeTimerOnce = false
+  const timer = setInterval(() => {
+    const hooked = hookLiveAgents(env, 'timer', true)
+    if (hooked > 0) hookedEver = true
+    // t1109：定时器第一次触发时再写一行（看「迟到回来的 agent 到底在不在 list 里」）。
+    if (!probeTimerOnce) {
+      probeTimerOnce = true
+      probeAgents(env, 'timer#1')
+    }
+    if (!hookedEver && !noAgentWarned && Date.now() - startedAt >= NOAGENT_WARN_MS) {
+      noAgentWarned = true
+      log(
+        'warn',
+        `hook:noagents 启动 ${Math.round((Date.now() - startedAt) / 1000)} 秒内一个 agent 都没挂上（HOOKED_IDS=0），` +
+          '这个进程里的 compress 不会参与拒绝/兜底；检查 ctx.agents.list 与 agent.ctx',
+      )
+    }
+  }, HOOK_TIMER_MS)
+  if (typeof timer.unref === 'function') timer.unref()
+  ctx.effect(
+    () => () => {
+      try { clearInterval(timer) } catch { /* ignore */ }
+    },
+    'dsh-fold-diary: hook timer',
+  )
+}
+
+function normalizeAgent(payload) {
+  return (payload?.agent !== undefined ? payload.agent : payload)
+}
+
+function agentSessionId(agent) {
+  const {  } = env
+  const sid = agent?.session?.id
+  if (typeof sid === 'string' && sid !== '') return sid
+  return typeof agent?.id === 'string' ? agent.id : '(no id)'
+}
+
+function hookAgent(env, agent) {
+  const { ctx, log, HOOKED_AGENTS, HOOKED_IDS, onPreExecute, onPostExecute, agentSessionId, warnGateOnce } = env
+  if (agent === undefined || agent === null) return false
+  const sid = agentSessionId(agent)
+  try {
+    const actx = agent.ctx
+    if (actx === undefined || actx === null || typeof actx.on !== 'function') {
+      warnGateOnce(log, `hook:noctx:${sid}`, `agent ${sid} 没有可用 ctx，无法按 agent 挂钩子（只能靠插件级 ctx）`)
+      return false
+    }
+    if (HOOKED_AGENTS.has(agent) || HOOKED_IDS.has(sid)) return false
+    HOOKED_AGENTS.add(agent)
+    HOOKED_IDS.add(sid)
+    actx.on('tools/pre-execute', onPreExecute)
+    actx.on('tools/post-execute', onPostExecute)
+    return true
+  } catch (error) {
+    log('warn', `按 agent.ctx 挂钩子失败（${sid}）：${error?.message ?? error}`)
+    return false
+  }
+}
+
+function hookLiveAgents(env, reason, quiet = false) {
+  const { ctx, log, hookAgent, warnGateOnce } = env
+  let list
+  try {
+    const svc = ctx.agents
+    if (svc === undefined || svc === null || typeof svc.list !== 'function') {
+      warnGateOnce(log, 'hook:noapi', `ctx.agents.list 不可用（${reason}），重启恢复的会话只能靠插件级 ctx：${typeof svc}`)
+      return 0
+    }
+    list = svc.list()
+  } catch (error) {
+    warnGateOnce(log, 'hook:listfail', `列举现有 agent 失败（${reason}）：${error?.message ?? error}`)
+    return 0
+  }
+  if (!Array.isArray(list)) {
+    warnGateOnce(log, 'hook:notarray', `ctx.agents.list 返回非数组（${reason}）：${typeof list}`)
+    return 0
+  }
+  let hooked = 0
+  for (const agent of list) if (hookAgent(agent)) hooked += 1
+  if (hooked > 0 || !quiet) log('info', `补挂现有 agent ${hooked}/${list.length}（${reason}）`)
+  return hooked
+}
+
+function probe(env, line) {
+  const { cfg, PROBE } = env
+  if (!PROBE) return
+  try {
+    void fsp.appendFile(cfg.probeFile, `${new Date().toISOString()} ${line}\n`, 'utf8').catch(() => {})
+  } catch { /* 诊断坏了绝不影响插件 */ }
+}
+
+function agentBrief(agent) {
+  const sid = agentSessionId(agent)
+  const nm = typeof agent?.name === 'string' && agent.name !== '' ? agent.name : ''
+  const usable = agent?.ctx !== undefined && agent?.ctx !== null && typeof agent?.ctx?.on === 'function'
+  return `${sid}${nm ? `(${nm})` : ''} ctx=${usable ? 'yes' : 'no'}`
+}
+
+function probeAgents(env, reason) {
+  const { ctx, PROBE, HOOKED_IDS, probe, agentBrief } = env
+  if (!PROBE) return
+  let hasAgents = false
+  let listCount = '-'
+  let rootsCount = '-'
+  let rows = []
+  try {
+    const svc = ctx.agents
+    hasAgents = svc !== undefined && svc !== null
+    if (hasAgents && typeof svc.list === 'function') {
+      const list = svc.list()
+      if (Array.isArray(list)) {
+        listCount = String(list.length)
+        rows = list.map(agentBrief)
+      } else listCount = `not-array:${typeof list}`
+    }
+    if (hasAgents && typeof svc.roots === 'function') {
+      const roots = svc.roots()
+      rootsCount = Array.isArray(roots) ? String(roots.length) : `not-array:${typeof roots}`
+    }
+  } catch (error) {
+    rows = [`probe-error:${error?.message ?? error}`]
+  }
+  let ctxSession = null
+  try { ctxSession = typeof ctx.session?.id === 'string' ? ctx.session.id : null } catch { ctxSession = null }
+  probe(
+    `[agents:${reason}] pid=${process.pid} hasAgents=${hasAgents} list=${listCount} roots=${rootsCount} ` +
+      `ctxSession=${ctxSession ?? 'null'} hookedIds=${HOOKED_IDS.size} members=[${rows.join(' | ')}]`,
+  )
+}
+
+function healForExec(env, exec, resolved) {
+  const { ctx, hookAgent, probe } = env
+  try {
+    if (typeof ctx?.agents?.get !== 'function') {
+      probe('[heal] skip=no-agents.get')
+      return null
+    }
+    const wanted = []
+    for (const h of Array.isArray(resolved?.hint) ? resolved.hint : []) {
+      if (typeof h?.id === 'string' && h.id !== '' && !wanted.includes(h.id)) wanted.push(h.id)
+    }
+    if (wanted.length === 0) {
+      probe('[heal] skip=no-hint')
+      return null
+    }
+    for (const id of wanted) {
+      let agent
+      try { agent = ctx.agents.get(id) } catch (error) { probe(`[heal] get(${id}) error=${error?.message ?? error}`); continue }
+      if (agent === undefined || agent === null || typeof agent !== 'object') {
+        probe(`[heal] ${id} not-in-registry`)
+        continue
+      }
+      const actualSid = agent?.session?.id
+      if (actualSid !== id) {
+        probe(`[heal] wanted=${id} actual=${String(actualSid)} sameId=false -> 不采用`)
+        continue
+      }
+      const hookedNow = hookAgent(agent)
+      probe(`[heal] sid=${id} sameId=true hooked=${hookedNow ? 'now' : 'already'}`)
+      return agent
+    }
+  } catch (error) {
+    probe(`[heal] error=${error?.message ?? error}`)
+  }
+  return null
+}
+
+function buildFoldTool(ctx, cfg, log) {
+  return toRegistryTool({
     name: 'fold_diary',
     description:
       '压缩（compress）之前写一段第一人称日记，追加到 <MEMORY_DAYS_DIR>/<今天>.md。' +
@@ -491,373 +737,154 @@ export async function apply(ctx, rawConfig) {
       }
     },
   })
+}
 
+async function preExecuteHandler(env, exec, next) {
+  const { ctx, cfg, log, PROBE, HOOKED_IDS, firstSight, probe, sessionOf, sessionHints, resolveSession, healForExec, warnGateOnce, describeExec, stateFor, writePluginLog, decideGate, markCompressAllowed, foldDiaryAvailability, DENY_REASON } = env
   try {
-    const dispose = ctx.tools.register(foldTool)
-    if (typeof dispose === 'function' && typeof ctx.effect === 'function') {
-      ctx.effect(() => () => { try { dispose() } catch { /* ignore */ } }, 'dsh-fold-diary: tool')
-    }
-  } catch (error) {
-    log('warn', `fold_diary 注册失败：${error?.message ?? error}`)
-  }
-
-  // ---- 2. compress 前拦一刀（fail-open） ----------------------------------
-  // t1072：同一 exec 只判定一次——插件级 ctx 与 agent.ctx 各挂一份时不会重复计数。
-  const SEEN_EXEC = new WeakSet()
-  const firstSight = (exec) => {
-    if (exec === null || typeof exec !== 'object') return true
-    if (SEEN_EXEC.has(exec)) return false
-    SEEN_EXEC.add(exec)
-    return true
-  }
-
-  const onPreExecute = async (exec, next) => {
-    try {
-      if (!cfg.enabled) return next()
-      // t1109：探针开时，每个工具都记一行——「这个 session 上 pre-execute 到底触发没有」是判 ②/③ 的关键。
-      if (PROBE) {
-        const seen = sessionOf(exec)
-        const hintId = sessionHints(exec)[0]?.id ?? '(none)'
-        probe(
-          `[pre] sid=${seen?.id ?? '(null)'} hint=${hintId} tool=${String(exec?.name ?? '')} ` +
-            `execAgent=${exec?.agent === undefined ? 'no' : 'yes'} hooks=${HOOKED_IDS.size}`,
-        )
-      }
-      if (exec?.name !== 'compress') return next()
-      if (!firstSight(exec)) return next()
-      let resolved = resolveSession(exec)
-      let healedAgent = null
-      // t1109：拿不到 agent.session 时，去注册表按线索取一次；身份完全一致才采用并现场挂钩。
-      if (resolved.session === null || resolved.source !== 'agent.session') {
-        const healed = healForExec(exec, resolved)
-        if (healed !== null) {
-          const healedSession = sessionOf({ agent: healed })
-          if (healedSession !== null) {
-            healedAgent = healed
-            resolved = { session: healedSession, source: 'agent.session', hint: resolved.hint, healed: true }
-          }
-        }
-      }
-      const session = resolved.session
-      if (session === null) {
-        // t1072：以前这里静默 next()，顶层 QQ 会话因此「15 次压缩 0 条记录」。
-        warnGateOnce(log, 'pre:null', `pre-execute 拿不到会话，compress 未拦截（${describeExec(exec)}）——若这条在顶层会话里出现，说明 exec.agent.session 确实不在`)
-        return next()
-      }
-      if (resolved.source !== 'agent.session') {
-        // 线索只够「留痕」，不够「拦」：拿不到 agent 就探不到 fold_diary 可不可用，
-        // 硬拦可能把一个本来正常的子会话卡死。这里放行，交给 post 留 [auto]。
-        warnGateOnce(
-          log,
-          `pre:hint:${session.id}`,
-          `sessionOf 拿不到会话，改用线索 ${resolved.source} 兜底为 ${session.id}（${describeExec(exec)}）；放行压缩，只留痕`,
-        )
-        return next()
-      }
-      if (session.isSub) {
-        // t1263：子会话仍然不拦（拦了也可能没有 fold_diary 工具面），但必须留痕，不再静默放行。
-        const sub = stateFor(`sub:${session.id}`)
-        sub.subSeen += 1
-        await writePluginLog(
-          cfg,
-          'sub',
-          `compress sub-session=${session.id} n=${sub.subSeen} title=${session.title || '-'}`,
-        )
-        return next()
-      }
-      const st = stateFor(session.id)
-      st.compressSeen += 1
-      // t1263：门闩按「N 次压缩 / 30 分钟」重新武装，不再是一写永逸。
-      const gate = decideGate(st, cfg)
-      if (gate.rearmed) {
-        await writePluginLog(cfg, 'rearm', `session=${session.id} compressSeen=${st.compressSeen}`)
-      }
-      // 上一个 deny 迟迟没换来日记，这次压缩又来了 → 记一行 [miss]，让「拒了但没写」可查。
-      if (st.missPending && !st.diaryWritten) {
-        await writePluginLog(cfg, 'miss', `session=${session.id} denied-but-no-diary compressSeen=${st.compressSeen}`)
-        st.missPending = false
-      }
-      if (gate.action === 'allow') {
-        if (gate.reason === 'max-denies') {
-          log('warn', `session ${session.id} 本窗口已被拦 ${st.denied} 次，自动放行压缩`)
-          await writePluginLog(cfg, 'skip', `session=${session.id} max-denies=${st.denied}`)
-        }
-        markCompressAllowed(st)
-        return next()
-      }
-      // t1007：写不了日记的会话（QQ 精简工具面等）不能把 compress 卡死——直接放行。
-      // t1109：自愈时按「注册表里那个 agent」探工具面（工具面是 per-agent 的）。
-      const availability = foldDiaryAvailability(ctx, healedAgent !== null ? { agent: healedAgent } : exec)
-      if (!availability.available) {
-        st.gateUnavailable = true
-        log('warn', `fold_diary 不可用（${availability.code}: ${availability.reason}），放行 compress for ${session.id}`)
-        await writePluginLog(cfg, 'skip', `session=${session.id} unavailable=${availability.code}`)
-        markCompressAllowed(st)
-        return next()
-      }
-      st.denied += 1
-      st.missPending = true
-      log('info', `deny compress #${st.denied} for ${session.id}`)
-      await writePluginLog(
-        cfg,
-        'deny',
-        `compress session=${session.id} n=${st.denied}/${cfg.maxDenies} sinceDiary=${st.sinceDiary}`,
+    if (!cfg.enabled) return next()
+    // t1109：探针开时，每个工具都记一行——「这个 session 上 pre-execute 到底触发没有」是判 ②/③ 的关键。
+    if (PROBE) {
+      const seen = sessionOf(exec)
+      const hintId = sessionHints(exec)[0]?.id ?? '(none)'
+      probe(env, 
+        `[pre] sid=${seen?.id ?? '(null)'} hint=${hintId} tool=${String(exec?.name ?? '')} ` +
+          `execAgent=${exec?.agent === undefined ? 'no' : 'yes'} hooks=${HOOKED_IDS.size}`,
       )
-      return { kind: 'deny', reason: DENY_REASON(cfg.maxChars) }
-    } catch (error) {
-      log('warn', `pre-execute 判定失败，放行：${error?.message ?? error}`)
-      await writePluginLog(cfg, 'error', `pre-execute ${error?.message ?? error}`)
+    }
+    if (exec?.name !== 'compress') return next()
+    if (!firstSight(exec)) return next()
+    let resolved = resolveSession(exec)
+    let healedAgent = null
+    // t1109：拿不到 agent.session 时，去注册表按线索取一次；身份完全一致才采用并现场挂钩。
+    if (resolved.session === null || resolved.source !== 'agent.session') {
+      const healed = healForExec(exec, resolved)
+      if (healed !== null) {
+        const healedSession = sessionOf({ agent: healed })
+        if (healedSession !== null) {
+          healedAgent = healed
+          resolved = { session: healedSession, source: 'agent.session', hint: resolved.hint, healed: true }
+        }
+      }
+    }
+    const session = resolved.session
+    if (session === null) {
+      // t1072：以前这里静默 next()，顶层 QQ 会话因此「15 次压缩 0 条记录」。
+      warnGateOnce(log, 'pre:null', `pre-execute 拿不到会话，compress 未拦截（${describeExec(exec)}）——若这条在顶层会话里出现，说明 exec.agent.session 确实不在`)
       return next()
     }
-  }
-
-  // ---- 3. compress 之后兜底一行（第三人称，标 auto） -----------------------
-  const onPostExecute = async (exec, result, next) => {
-    try {
-      if (exec?.name === 'compress' && result?.isError === true) {
-        await writePluginLog(cfg, 'fail', `compress failed session=${sessionOf(exec)?.id ?? 'no-session'}`)
-        return next()
-      }
-      if (!cfg.enabled || exec?.name !== 'compress') return next()
-      if (!firstSight(exec)) return next()
-      const resolved = resolveSession(exec, result)
-      if (resolved.session !== null && resolved.session.isSub) {
-        // t1263：子会话不写 days，但必须留痕（[sub-auto]），不再无声通过。
-        const sub = stateFor(`sub:${resolved.session.id}`)
-        sub.subSeen += 1
-        await writePluginLog(
-          cfg,
-          'sub-auto',
-          `compress done sub-session=${resolved.session.id} n=${sub.subSeen} result=${result?.isError === true ? 'error' : 'ok'}`,
-        )
-        return next()
-      }
-      // t1072：兜底不再只依赖 exec.agent.session。会话线索全无时用进程级键，
-      // 保证「顶层会话压缩过」这件事至少留一行痕，而不是静默。
-      const sessionKey = resolved.session?.id ?? 'no-session'
-      if (resolved.session === null) {
-        warnGateOnce(log, 'post:null', `post-execute 拿不到会话，仍按进程级键写 [auto]（${describeExec(exec)}）`)
-      } else if (resolved.source !== 'agent.session') {
-        warnGateOnce(
-          log,
-          `post:hint:${sessionKey}`,
-          `[auto] 用的会话来自线索 ${resolved.source}（${sessionKey}），不是 exec.agent.session`,
-        )
-      }
-      const st = stateFor(sessionKey)
-      if (st.diaryWritten || st.autoLine) return next()
-      const note = oneLine(typeof result?.content?.[0]?.text === 'string' ? result.content[0].text : '', 40)
-      await withFailOpen(appendAuto(cfg, { now: new Date(), note }), cfg.failOpenMs).catch(() => {})
-      st.autoLine = true
-      log('info', `[auto] 兜底已写（session=${sessionKey}, source=${resolved.source}）`)
-      await writePluginLog(cfg, 'auto', `session=${sessionKey} source=${resolved.source} note=${note || '-'}`)
-    } catch (error) {
-      log('warn', `post-execute 兜底失败：${error?.message ?? error}`)
-      await writePluginLog(cfg, 'error', `post-execute ${error?.message ?? error}`)
+    if (resolved.source !== 'agent.session') {
+      // 线索只够「留痕」，不够「拦」：拿不到 agent 就探不到 fold_diary 可不可用，
+      // 硬拦可能把一个本来正常的子会话卡死。这里放行，交给 post 留 [auto]。
+      warnGateOnce(
+        log,
+        `pre:hint:${session.id}`,
+        `sessionOf 拿不到会话，改用线索 ${resolved.source} 兜底为 ${session.id}（${describeExec(exec)}）；放行压缩，只留痕`,
+      )
+      return next()
     }
+    if (session.isSub) {
+      // t1263：子会话仍然不拦（拦了也可能没有 fold_diary 工具面），但必须留痕，不再静默放行。
+      const sub = stateFor(`sub:${session.id}`)
+      sub.subSeen += 1
+      await writePluginLog(
+        cfg,
+        'sub',
+        `compress sub-session=${session.id} n=${sub.subSeen} title=${session.title || '-'}`,
+      )
+      return next()
+    }
+    const st = stateFor(session.id)
+    st.compressSeen += 1
+    // t1263：门闩按「N 次压缩 / 30 分钟」重新武装，不再是一写永逸。
+    const gate = decideGate(st, cfg)
+    if (gate.rearmed) {
+      await writePluginLog(cfg, 'rearm', `session=${session.id} compressSeen=${st.compressSeen}`)
+    }
+    // 上一个 deny 迟迟没换来日记，这次压缩又来了 → 记一行 [miss]，让「拒了但没写」可查。
+    if (st.missPending && !st.diaryWritten) {
+      await writePluginLog(cfg, 'miss', `session=${session.id} denied-but-no-diary compressSeen=${st.compressSeen}`)
+      st.missPending = false
+    }
+    if (gate.action === 'allow') {
+      if (gate.reason === 'max-denies') {
+        log('warn', `session ${session.id} 本窗口已被拦 ${st.denied} 次，自动放行压缩`)
+        await writePluginLog(cfg, 'skip', `session=${session.id} max-denies=${st.denied}`)
+      }
+      markCompressAllowed(st)
+      return next()
+    }
+    // t1007：写不了日记的会话（QQ 精简工具面等）不能把 compress 卡死——直接放行。
+    // t1109：自愈时按「注册表里那个 agent」探工具面（工具面是 per-agent 的）。
+    const availability = foldDiaryAvailability(ctx, healedAgent !== null ? { agent: healedAgent } : exec)
+    if (!availability.available) {
+      st.gateUnavailable = true
+      log('warn', `fold_diary 不可用（${availability.code}: ${availability.reason}），放行 compress for ${session.id}`)
+      await writePluginLog(cfg, 'skip', `session=${session.id} unavailable=${availability.code}`)
+      markCompressAllowed(st)
+      return next()
+    }
+    st.denied += 1
+    st.missPending = true
+    log('info', `deny compress #${st.denied} for ${session.id}`)
+    await writePluginLog(
+      cfg,
+      'deny',
+      `compress session=${session.id} n=${st.denied}/${cfg.maxDenies} sinceDiary=${st.sinceDiary}`,
+    )
+    return { kind: 'deny', reason: DENY_REASON(cfg.maxChars) }
+  } catch (error) {
+    log('warn', `pre-execute 判定失败，放行：${error?.message ?? error}`)
+    await writePluginLog(cfg, 'error', `pre-execute ${error?.message ?? error}`)
     return next()
   }
+}
 
-  // ---- t1130：作用域路由兜底（用 Cordis 的 global 监听） ---------------------
-  // 规则见 @deepseek-ai/dsh-scope/lib/index.js 的 `scopeTarget(base, key)`：
-  //   监听器 ctx 若带 scope tag，只有 tag === key 或 tag 在 key 的 ancestors 上才收得到。
-  // 插件 ctx 在 profile 层被打过 tag，队长的顶层会话不在它的子树里 → 插件级一律收不到：
-  // 这解释了「成员靠 agent.ctx 挂上后能 deny，而 plugin-level 从未 deny 过任何顶层调用、也没有 [auto]」。
-  // t1121 曾试图沿 `ctx.context` 找根，但 Cordis 的 Context 没有这个属性（父子是原型链，
-  // Context.extend() = Object.create(parent)），循环一次没进，静默失效（t1124 判定）。
-  // 正解：Cordis 的 dispatch 是 `hook.global || !filter || filter(...)`，带 { global: true }
-  // 的监听器根本不参与 scope 过滤（cordis @10043 / dsh-scope @11044）。SEEN_EXEC 保证双路只判一次。
-  ctx.on('tools/pre-execute', onPreExecute, { global: true })
-  ctx.on('tools/post-execute', onPostExecute, { global: true })
-
-  // t1099：`agent/created` 的载荷是 `{ agent, source, signal }`（见 @deepseek-ai/dsh-agent 的 announce），
-  // t1072 这里直接把它当 agent 用，`agent.ctx` 恒为 undefined ——「按 agent 挂」那条路其实一次都没挂上。
-  // 这里做两件事：① 正确解包载荷；② apply 时用 `ctx.agents.list()` 把「重启前就存在、不会再发 created」
-  // 的 agent 一并补挂（恢复出来的队长会话正是这一类）。
-  const HOOKED_AGENTS = new WeakSet()
-  const HOOKED_IDS = new Set()
-  const normalizeAgent = (payload) => (payload?.agent !== undefined ? payload.agent : payload)
-  const agentSessionId = (agent) => {
-    const sid = agent?.session?.id
-    if (typeof sid === 'string' && sid !== '') return sid
-    return typeof agent?.id === 'string' ? agent.id : '(no id)'
-  }
-  const hookAgent = (agent) => {
-    if (agent === undefined || agent === null) return false
-    const sid = agentSessionId(agent)
-    try {
-      const actx = agent.ctx
-      if (actx === undefined || actx === null || typeof actx.on !== 'function') {
-        warnGateOnce(log, `hook:noctx:${sid}`, `agent ${sid} 没有可用 ctx，无法按 agent 挂钩子（只能靠插件级 ctx）`)
-        return false
-      }
-      if (HOOKED_AGENTS.has(agent) || HOOKED_IDS.has(sid)) return false
-      HOOKED_AGENTS.add(agent)
-      HOOKED_IDS.add(sid)
-      actx.on('tools/pre-execute', onPreExecute)
-      actx.on('tools/post-execute', onPostExecute)
-      return true
-    } catch (error) {
-      log('warn', `按 agent.ctx 挂钩子失败（${sid}）：${error?.message ?? error}`)
-      return false
-    }
-  }
-  /** 补挂「已经在跑」的 agent；没有列举 API 就明确留痕，不静默。quiet=true 只在真挂上时说话（定时器用）。 */
-  const hookLiveAgents = (reason, quiet = false) => {
-    let list
-    try {
-      const svc = ctx.agents
-      if (svc === undefined || svc === null || typeof svc.list !== 'function') {
-        warnGateOnce(log, 'hook:noapi', `ctx.agents.list 不可用（${reason}），重启恢复的会话只能靠插件级 ctx：${typeof svc}`)
-        return 0
-      }
-      list = svc.list()
-    } catch (error) {
-      warnGateOnce(log, 'hook:listfail', `列举现有 agent 失败（${reason}）：${error?.message ?? error}`)
-      return 0
-    }
-    if (!Array.isArray(list)) {
-      warnGateOnce(log, 'hook:notarray', `ctx.agents.list 返回非数组（${reason}）：${typeof list}`)
-      return 0
-    }
-    let hooked = 0
-    for (const agent of list) if (hookAgent(agent)) hooked += 1
-    if (hooked > 0 || !quiet) log('info', `补挂现有 agent ${hooked}/${list.length}（${reason}）`)
-    return hooked
-  }
-
-  // ---- t1109：一次性诊断（默认关） ----------------------------------------
-  // 目的：把「队长会话为什么拿不到」判成三种互斥事实——①hasAgents=false（插件 ctx 没服务）、
-  // ②hooked 上但仍无 deny（事件到不了该 agent）、③pid 不同（agent 在另一个进程）。
-  const PROBE = cfg.probeAgents === true
-  const probe = (line) => {
-    if (!PROBE) return
-    try {
-      void fsp.appendFile(cfg.probeFile, `${new Date().toISOString()} ${line}\n`, 'utf8').catch(() => {})
-    } catch { /* 诊断坏了绝不影响插件 */ }
-  }
-  const agentBrief = (agent) => {
-    const sid = agentSessionId(agent)
-    const nm = typeof agent?.name === 'string' && agent.name !== '' ? agent.name : ''
-    const usable = agent?.ctx !== undefined && agent?.ctx !== null && typeof agent?.ctx?.on === 'function'
-    return `${sid}${nm ? `(${nm})` : ''} ctx=${usable ? 'yes' : 'no'}`
-  }
-  const probeAgents = (reason) => {
-    if (!PROBE) return
-    let hasAgents = false
-    let listCount = '-'
-    let rootsCount = '-'
-    let rows = []
-    try {
-      const svc = ctx.agents
-      hasAgents = svc !== undefined && svc !== null
-      if (hasAgents && typeof svc.list === 'function') {
-        const list = svc.list()
-        if (Array.isArray(list)) {
-          listCount = String(list.length)
-          rows = list.map(agentBrief)
-        } else listCount = `not-array:${typeof list}`
-      }
-      if (hasAgents && typeof svc.roots === 'function') {
-        const roots = svc.roots()
-        rootsCount = Array.isArray(roots) ? String(roots.length) : `not-array:${typeof roots}`
-      }
-    } catch (error) {
-      rows = [`probe-error:${error?.message ?? error}`]
-    }
-    let ctxSession = null
-    try { ctxSession = typeof ctx.session?.id === 'string' ? ctx.session.id : null } catch { ctxSession = null }
-    probe(
-      `[agents:${reason}] pid=${process.pid} hasAgents=${hasAgents} list=${listCount} roots=${rootsCount} ` +
-        `ctxSession=${ctxSession ?? 'null'} hookedIds=${HOOKED_IDS.size} members=[${rows.join(' | ')}]`,
-    )
-  }
-  /**
-   * t1109：兜底自愈——exec 上拿不到 agent 时，按线索去注册表里取；**只有 sessionId 完全一致才采用**。
-   * 取到就现场挂钩子，让本次 compress 就能参与 deny；不一致只记日志、不采用（宁可漏一次，不拦错人）。
-   */
-  const healForExec = (exec, resolved) => {
-    try {
-      if (typeof ctx?.agents?.get !== 'function') {
-        probe('[heal] skip=no-agents.get')
-        return null
-      }
-      const wanted = []
-      for (const h of Array.isArray(resolved?.hint) ? resolved.hint : []) {
-        if (typeof h?.id === 'string' && h.id !== '' && !wanted.includes(h.id)) wanted.push(h.id)
-      }
-      if (wanted.length === 0) {
-        probe('[heal] skip=no-hint')
-        return null
-      }
-      for (const id of wanted) {
-        let agent
-        try { agent = ctx.agents.get(id) } catch (error) { probe(`[heal] get(${id}) error=${error?.message ?? error}`); continue }
-        if (agent === undefined || agent === null || typeof agent !== 'object') {
-          probe(`[heal] ${id} not-in-registry`)
-          continue
-        }
-        const actualSid = agent?.session?.id
-        if (actualSid !== id) {
-          probe(`[heal] wanted=${id} actual=${String(actualSid)} sameId=false -> 不采用`)
-          continue
-        }
-        const hookedNow = hookAgent(agent)
-        probe(`[heal] sid=${id} sameId=true hooked=${hookedNow ? 'now' : 'already'}`)
-        return agent
-      }
-    } catch (error) {
-      probe(`[heal] error=${error?.message ?? error}`)
-    }
-    return null
-  }
-
+async function postExecuteHandler(env, exec, result, next) {
+  const { cfg, log, firstSight, sessionOf, resolveSession, warnGateOnce, describeExec, stateFor, writePluginLog } = env
   try {
-    ctx.on('agent/created', (payload) => {
-      const agent = normalizeAgent(payload)
-      if (hookAgent(agent)) log('info', `已按 agent.ctx 挂钩子：${agentSessionId(agent)}`)
-    })
-  } catch (error) {
-    log('warn', `agent/created 监听注册失败（只能靠插件级 ctx 与启动时补挂）：${error?.message ?? error}`)
-  }
-  // t1099：重启恢复的会话不会再触发 agent/created，这里补一次。
-  const hookedAtApply = hookLiveAgents('apply')
-  // t1109：apply 时立刻写一行诊断（只在 probeAgents 打开时）。
-  probeAgents('apply')
-
-  // t1106：GUI 恢复的队长会话，恢复发生在插件 apply 之前，那个 resume 的 created 插件收不到；
-  // 之后它也不会被重新创建/再发 created —— 两种时机都靠不住，所以定时做「差集补挂」。
-  // 去重靠 HOOKED_IDS/HOOKED_AGENTS，每轮只挂新出现的，重复调用是幂等的。
-  const HOOK_TIMER_MS = Number(cfg?.hookTimerMs) > 0 ? Number(cfg.hookTimerMs) : 5000
-  const NOAGENT_WARN_MS = Number(cfg?.noAgentWarnMs) > 0 ? Number(cfg.noAgentWarnMs) : 30000
-  const startedAt = Date.now()
-  let hookedEver = hookedAtApply > 0 || HOOKED_IDS.size > 0
-  let noAgentWarned = false
-  let probeTimerOnce = false
-  const timer = setInterval(() => {
-    const hooked = hookLiveAgents('timer', true)
-    if (hooked > 0) hookedEver = true
-    // t1109：定时器第一次触发时再写一行（看「迟到回来的 agent 到底在不在 list 里」）。
-    if (!probeTimerOnce) {
-      probeTimerOnce = true
-      probeAgents('timer#1')
+    if (exec?.name === 'compress' && result?.isError === true) {
+      await writePluginLog(cfg, 'fail', `compress failed session=${sessionOf(exec)?.id ?? 'no-session'}`)
+      return next()
     }
-    if (!hookedEver && !noAgentWarned && Date.now() - startedAt >= NOAGENT_WARN_MS) {
-      noAgentWarned = true
-      log(
-        'warn',
-        `hook:noagents 启动 ${Math.round((Date.now() - startedAt) / 1000)} 秒内一个 agent 都没挂上（HOOKED_IDS=0），` +
-          '这个进程里的 compress 不会参与拒绝/兜底；检查 ctx.agents.list 与 agent.ctx',
+    if (!cfg.enabled || exec?.name !== 'compress') return next()
+    if (!firstSight(exec)) return next()
+    const resolved = resolveSession(exec, result)
+    if (resolved.session !== null && resolved.session.isSub) {
+      // t1263：子会话不写 days，但必须留痕（[sub-auto]），不再无声通过。
+      const sub = stateFor(`sub:${resolved.session.id}`)
+      sub.subSeen += 1
+      await writePluginLog(
+        cfg,
+        'sub-auto',
+        `compress done sub-session=${resolved.session.id} n=${sub.subSeen} result=${result?.isError === true ? 'error' : 'ok'}`,
+      )
+      return next()
+    }
+    // t1072：兜底不再只依赖 exec.agent.session。会话线索全无时用进程级键，
+    // 保证「顶层会话压缩过」这件事至少留一行痕，而不是静默。
+    const sessionKey = resolved.session?.id ?? 'no-session'
+    if (resolved.session === null) {
+      warnGateOnce(log, 'post:null', `post-execute 拿不到会话，仍按进程级键写 [auto]（${describeExec(exec)}）`)
+    } else if (resolved.source !== 'agent.session') {
+      warnGateOnce(
+        log,
+        `post:hint:${sessionKey}`,
+        `[auto] 用的会话来自线索 ${resolved.source}（${sessionKey}），不是 exec.agent.session`,
       )
     }
-  }, HOOK_TIMER_MS)
-  if (typeof timer.unref === 'function') timer.unref()
-  ctx.effect(
-    () => () => {
-      try { clearInterval(timer) } catch { /* ignore */ }
-    },
-    'dsh-fold-diary: hook timer',
-  )
+    const st = stateFor(sessionKey)
+    if (st.diaryWritten || st.autoLine) return next()
+    const note = oneLine(typeof result?.content?.[0]?.text === 'string' ? result.content[0].text : '', 40)
+    await withFailOpen(appendAuto(cfg, { now: new Date(), note }), cfg.failOpenMs).catch(() => {})
+    st.autoLine = true
+    log('info', `[auto] 兜底已写（session=${sessionKey}, source=${resolved.source}）`)
+    await writePluginLog(cfg, 'auto', `session=${sessionKey} source=${resolved.source} note=${note || '-'}`)
+  } catch (error) {
+    log('warn', `post-execute 兜底失败：${error?.message ?? error}`)
+    await writePluginLog(cfg, 'error', `post-execute ${error?.message ?? error}`)
+  }
+  return next()
 }
 
 /** 测试入口：不经过宿主也能验判定与写盘格式。 */
