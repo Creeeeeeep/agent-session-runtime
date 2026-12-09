@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Agent Teams Session Bridge",
+    "description": "Attach existing sidebar sessions to an AgentTeams roster so the captain can dispatch tasks to them; cold sessions are woken on demand."
+  }
+}

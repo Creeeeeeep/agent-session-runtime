@@ -1,0 +1,38 @@
+{
+  "name": "dsh-self-heal",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Repairs UTF-8 BOM in profile manifests and expires stale dsh-auth cookies so DeepSeek Harness keeps starting.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./tools/repair.mjs": "./tools/repair.mjs",
+    "./tools/exit-clean.mjs": "./tools/exit-clean.mjs"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "tools/repair.mjs",
+    "tools/exit-clean.mjs",
+    "repair.cmd",
+    "README.md"
+  ],
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "self-heal",
+    "bom",
+    "cookies"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

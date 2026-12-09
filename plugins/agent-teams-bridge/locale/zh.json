@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Agent Teams 会话桥接",
+    "description": "把侧栏里已有的会话挂进 AgentTeams 名册，由队长直接派发任务；冷会话会在派发时自动唤醒。"
+  }
+}

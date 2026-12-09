@@ -1,0 +1,16 @@
+# dsh-fold-diary bundle patch — one insert row over the profile tree.
+# 折叠前日记：compress 之前拦一刀，要求先写一段第一人称日记（fail-open）。
+- insert:
+    - id: fold-diary
+      name: 'dsh-fold-diary'
+      config:
+        enabled: true
+        # 日记正文上限（字符）
+        maxChars: 400
+        # 写盘/加锁超过该毫秒数即放弃并放行压缩（绝不拖垮 compress）
+        failOpenMs: 3000
+        # 同一会话最多拦几次；超过后自动放行并记 warning
+        maxDenies: 2
+        # 日页目录与全局文件锁（与记忆库 bin/mem.py 同一把锁；可用环境变量覆盖）
+        daysDir: 'data/memory/days'
+        lockPath: 'data/memory/.lock'

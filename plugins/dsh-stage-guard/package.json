@@ -1,0 +1,21 @@
+{
+  "name": "dsh-stage-guard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "舞台自启与守护：DSH 起来后自动拉起 stage-app(5462) 与 Electron 透明窗(5463)，挂了按指数退避重拉，单实例，最多连试 5 次。",
+  "license": "MIT",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./guard": "./src/guard.mjs"
+  },
+  "bin": {
+    "dsh-stage-guard": "./src/standalone.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

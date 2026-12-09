@@ -1,0 +1,9 @@
+# dsh-report-discipline：把 dsh-deep-ptc-mode 里「汇报纪律」三句常驻进系统提示
+# 只加一段 prompt 文本，不注册工具、不引入 run_code、不改工具面。
+# 关闭方式：把 enabled 改成 false（或设环境变量 REPORT_DISCIPLINE=0），重启宿主生效。
+- insert:
+    - id: dsh-report-discipline
+      name: dsh-report-discipline
+      config:
+        enabled: true
+        order: 150

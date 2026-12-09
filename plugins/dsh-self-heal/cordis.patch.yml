@@ -1,0 +1,9 @@
+# dsh-self-heal bundle patch.
+#
+# The Host half is the only half: no browser module, no client injection.
+# Config is intentionally empty here; the plugin's built-in defaults are used.
+# To tune it, override this entry's `config` from a higher profile patch layer.
+
+- insert:
+    - id: dsh-self-heal
+      name: dsh-self-heal

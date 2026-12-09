@@ -1,0 +1,19 @@
+{
+  "name": "dsh-research-probe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./lib/config": "./lib/config.mjs",
+    "./lib/classify": "./lib/classify.mjs",
+    "./lib/journal": "./lib/journal.mjs",
+    "./lib/observe": "./lib/observe.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

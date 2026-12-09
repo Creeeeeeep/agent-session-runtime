@@ -1,0 +1,8 @@
+node_modules/
+data/
+*.log
+*.bak
+.DS_Store
+__pycache__/
+*.pyc
+.sensitive-extra.json

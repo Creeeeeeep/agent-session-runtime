@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-team-ops
+      name: dsh-team-ops
+      config: {}

@@ -1,0 +1,5 @@
+# dsh-research-probe 的加载点（与 dsh-tool-gate / dsh-team-ops 同一套 dsh.bundle.patch 写法）。
+- insert:
+    - id: dsh-research-probe
+      name: dsh-research-probe
+      config: {}

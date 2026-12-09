@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "自愈守护",
+    "description": "自动清除 profile 清单里的 UTF-8 BOM，并让旧的 dsh-auth 登录 cookie 过期，避免 DSH 打不开。"
+  }
+}

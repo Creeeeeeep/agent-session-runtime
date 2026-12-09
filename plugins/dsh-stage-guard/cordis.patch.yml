@@ -1,0 +1,9 @@
+- insert:
+    - id: dsh-stage-guard
+      name: dsh-stage-guard
+      config:
+        # t867：舞台改按需启动（workspace 里 stagewin/stage-ctl.mjs），这个守卫不再自启/补活。
+        enabled: false
+        spawnWindow: true
+        # false：DSH 退出时舞台进程照常活着，下次启动直接接管，不拉第二份。
+        reapOnExit: false

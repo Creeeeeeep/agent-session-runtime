@@ -1,0 +1,29 @@
+# NOTICE
+
+This repository contains code derived from **surfcore v0.8.9**:
+
+- Upstream: https://github.com/Mieksido/surfcore
+- License: MIT
+- Copyright (c) 2026 Derpyu520 and qq-bridge / QSH contributors
+
+Files under `bridge/src/` carrying an "Upstream file" or "Adapted from surfcore"
+header are taken from (or derived from) surfcore. See `docs/SOURCES.md` for the
+per-file classification and `bridge/README.md` for the module list.
+
+## Third-party runtime dependencies (not distributed here)
+
+- **@snowluma/mcp** and **@snowluma/sdk** are optional third-party MCP transport
+  dependencies of the upstream bridge. They are **not** included in this
+  repository; no @snowluma source code or patches are distributed here.
+- **DSH** (DeepSeek Harness) is a closed-source host application. This repository
+  only talks to it through documented RPC contracts and contains no host code.
+- Model weights (e.g. BGE embedding models) and ComfyUI custom nodes/workflows are
+  external runtime dependencies and are not vendored here.
+
+## Compatibility of the upstream license
+
+The MIT license of surfcore permits reuse, modification and redistribution with
+attribution. Files reproduced from upstream keep their upstream copyright and MIT terms.
+Files with minor edits remain under the upstream MIT terms with attribution;
+rewritten files are distributed under this repository's MIT license, with the
+upstream attribution preserved as required.

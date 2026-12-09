@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Self-Heal Guard",
+    "description": "Strips UTF-8 BOM from profile manifests and expires stale dsh-auth cookies, so DSH keeps starting."
+  }
+}
