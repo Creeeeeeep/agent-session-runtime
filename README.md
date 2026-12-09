@@ -20,7 +20,7 @@ bridge/src/   桥接核心（队列、轮询、记忆注入、Prompt 组装、�
 memory/       记忆库 Python 侧（检索、同义词、脱敏规则）
 plugins/      7 个自研 DSH 插件
 mock/         内存版宿主 + 一键演示（12 项断言）
-docs/         架构、设计取舍、来源与许可
+docs/         架构、设计取舍、记忆链、来源与许可
 scripts/      脱敏自检
 ```
 
@@ -95,7 +95,8 @@ flowchart LR
 ```
 
 更细的时序与取舍见 [`docs/architecture.md`](docs/architecture.md)，设计动机见
-[`docs/design-notes.md`](docs/design-notes.md)。
+[`docs/design-notes.md`](docs/design-notes.md)。记忆链（原文、卡、注入、夜间衰减）的完整流程见
+[`docs/memory.md`](docs/memory.md)。
 
 ## 快速开始
 
