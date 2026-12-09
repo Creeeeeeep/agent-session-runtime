@@ -11,7 +11,7 @@
  * 不另起一套存储，也不伪造字段。
  */
 import { createRequire } from 'node:module'
-import { dirname, join, isAbsolute } from 'node:path'
+import { dirname, join, isAbsolute, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { existsSync, readdirSync } from 'node:fs'
 
@@ -24,7 +24,14 @@ let stateModule = null
 /** 动态解析 agent-teams 的 lib/state.js（package exports 不含深路径，按入口目录拼）。 */
 export async function agentTeamsState() {
   if (stateModule) return stateModule
-  const require = createRequire(join(PROFILE_ID, 'package.json'))
+  // 单测/离线环境可以用本地 state 实现替换存储层；生产不设置该变量，行为不变。
+  const localState = process.env.DSH_TEAM_OPS_STATE
+  if (localState) {
+    stateModule = await import(pathToFileURL(resolve(localState)).href)
+    return stateModule
+  }
+  // Node 20/22 的 createRequire 只接受绝对路径或 file URL；PROFILE_ID 可能是相对值。
+  const require = createRequire(pathToFileURL(resolve(PROFILE_ID, 'package.json')).href)
   const entry = require.resolve('@nanmicoder/dsh-agent-teams')
   const url = pathToFileURL(join(dirname(entry), 'state.js')).href
   stateModule = await import(url)
