@@ -4,10 +4,10 @@
 原系统是一个常驻服务——从网关拉消息、按会话排队、注入长期记忆、调用模型、把回复发回去，
 并处理重启、限流、会话切换这些线上问题。
 
-这个仓库是从原系统（约 6 万行）里抽出的**可读子集**，共约 1.2 万行（含测试与文档）：
+这个仓库是从原系统（约 6 万行）里抽出的**可读子集**，共约 1.27 万行（含测试与文档）：
 
 - **桥接核心 23 个模块**：队列、轮询、记忆注入、Prompt 组装、宿主 RPC、会话切换、
-  令牌账本、容错（其中 4 个文件以上游 surfcore 为基底、6 个按原实现重写、13 个原创）；
+  令牌账本、容错（其中 4 个文件以上游 surfcore 为基底、6 个脱离 bridge.js 重写（queue/poller 为本地实现）、13 个原创）；
 - **记忆库 Python 侧**：检索、同义词、脱敏规则；
 - **7 个自研 DSH 插件**：多 Agent 组队、清单自愈、折前日记、舞台守护、检索探针、
   回执纪律、会话挂载。
@@ -132,12 +132,12 @@ CI 见 `.github/workflows/ci.yml`：push/PR 触发，Node 20/22 矩阵 + Python 
 ## 代码来源与许可
 
 本仓库代码以 MIT 发布（`LICENSE`；版权人 Creeeeeeep）。
-来源分四类，逐文件列在 [`docs/SOURCES.md`](docs/SOURCES.md)、逐文件头注释标注在源码里：
+来源分四类，逐文件见 [`bridge/README.md`](bridge/README.md)，来源与许可见 [`docs/SOURCES.md`](docs/SOURCES.md)，逐文件头注释标注在源码里：
 
 | 类别 | 数量 | 说明 |
 | --- | ---: | --- |
 | 原创 | 13 个模块 + 7 个插件 + mock/scripts/memory | 本仓库 MIT |
-| 基于上游重写 | 6 个模块（queue/failover/poller/injector/prompt/host-client） | 按 surfcore `bridge.js` 的实现思路重写，非拷贝；头注释注明 adapted from |
+| 基于上游重写 | 6 个模块（queue/failover/poller/injector/prompt/host-client） | 按 surfcore 运行时的问题/契约复刻重写，非拷贝；头注释注明 Rewritten for this repository from surfcore bridge.js |
 | 上游改动 | 1 个模块（session-rollover） | 取自 surfcore，为可读性与脱敏做过修改 |
 | 上游基底 | 3 个模块（model-prices/session-map/token-ledger） | 取自 surfcore v0.8.9，仅少量措辞/注释与行尾差异，非逐字节相同 |
 
