@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { apply, readConfig, SECTION_NAME, DEFAULTS } from '../src/index.mjs'
 import { DISCIPLINE_META, DISCIPLINE_TEXT } from '../src/discipline.mjs'
 
-const OUT = join(tmpdir(), 'report-discipline-verify')
-fs.mkdirSync(OUT, { recursive: true })
-const BASELINE = '# base system prompt（模拟现有会话）\n你是某个工程队的成员。\n'
+const OUT = 'D:/dsh/workspace/default-workspace/.scratch/t522'
+const BASELINE = '# base system prompt（模拟现有会话）\n你是鱼大人的工程队成员。\n'
 let passed = 0
 const ok = (name) => { passed += 1; console.log('PASS', name) }
 

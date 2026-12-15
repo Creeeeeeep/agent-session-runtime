@@ -287,7 +287,6 @@ function installWorkspaceShim(ctx, agent, workspace) {
   shimmedAgents.add(agent)
   const shimmedAgent = workspaceProxy(agent, workspace)
   let installed = 0
-  // DSH 0.3 起 tools.schemas() 被 tools.getAll() 取代；保留旧调用做 0.2 兜底。
   const entries = typeof tools.getAll === 'function' ? tools.getAll() : tools.schemas()
   for (const schema of entries) {
     const name = schema?.name
@@ -619,19 +618,7 @@ export function apply(ctx) {
 
   const tool = (definition) => ctx.tools.register(definition)
 
-  tool(buildAgentTeamsAttachSessionTool(ctx))
-
-  tool(buildAgentTeamsDetachSessionTool(ctx))
-
-  tool(buildAgentTeamsListSessionsTool(ctx))
-
-  tool(buildAgentTeamsBridgeUiStatusTool(ctx))
-
-  note('plugin activated')
-}
-
-function buildAgentTeamsAttachSessionTool(ctx) {
-  return {
+  tool({
     name: 'agent_teams_attach_session',
     description: [
       'Attach an existing DSH session (a sidebar conversation or resident agent) to the current AgentTeams team as an extra member.',
@@ -739,11 +726,9 @@ function buildAgentTeamsAttachSessionTool(ctx) {
         message: `Attached ${memberName} (${sessionId}) to team ${team.id}. The captain can assign tasks to this member now.`,
       }
     },
-  }
-}
+  })
 
-function buildAgentTeamsDetachSessionTool(ctx) {
-  return {
+  tool({
     name: 'agent_teams_detach_session',
     description: 'Detach an existing-session member from the current AgentTeams team. The session itself is left untouched.',
     parameters: {
@@ -793,11 +778,9 @@ function buildAgentTeamsDetachSessionTool(ctx) {
         message: `Detached ${memberName} from team ${team.id}.`,
       }
     },
-  }
-}
+  })
 
-function buildAgentTeamsListSessionsTool(ctx) {
-  return {
+  tool({
     name: 'agent_teams_list_sessions',
     description: 'List attachable DSH sessions (live and persisted) together with their current live status.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -862,11 +845,9 @@ function buildAgentTeamsListSessionsTool(ctx) {
       }
       return { sessions: rows }
     },
-  }
-}
+  })
 
-function buildAgentTeamsBridgeUiStatusTool(ctx) {
-  return {
+  tool({
     name: 'agent_teams_bridge_ui_status',
     description: 'Report whether the AgentTeams activity panel is patched to list teams from every workspace, and which bundle URLs were rewritten.',
     parameters: {
@@ -948,5 +929,7 @@ function buildAgentTeamsBridgeUiStatusTool(ctx) {
       }
       return JSON.parse(JSON.stringify(value))
     },
-  }
+  })
+
+  note('plugin activated')
 }

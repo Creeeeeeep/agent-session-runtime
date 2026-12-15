@@ -11,6 +11,6 @@
         failOpenMs: 3000
         # 同一会话最多拦几次；超过后自动放行并记 warning
         maxDenies: 2
-        # 日页目录与全局文件锁（与记忆库 bin/mem.py 同一把锁；可用环境变量覆盖）
-        daysDir: 'data/memory/days'
-        lockPath: 'data/memory/.lock'
+        # 日页目录与全局文件锁（与 yu-memory/bin/mem.py 同一把锁）
+        daysDir: 'D:/yu-memory/days'
+        lockPath: 'D:/yu-memory/.lock'

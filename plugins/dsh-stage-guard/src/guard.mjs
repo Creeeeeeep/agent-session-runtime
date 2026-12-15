@@ -18,10 +18,10 @@ const DEFAULTS = {
   // 宿主/守护退出时要不要把「我们拉起的」舞台进程一起收掉。
   // 默认 false：舞台独立于 DSH 活着，DSH 关掉它还在；下次启动接管已在跑的，不拉第二份。
   reapOnExit: false,
-  stageAppDir: process.env.STAGE_APP_DIR || 'stage-app',
-  stagewinDir: process.env.STAGEWIN_DIR || 'stagewin',
-  nodeExe: process.env.STAGE_NODE_EXE || 'node',
-  logDir: process.env.STAGE_GUARD_LOG_DIR || 'data/stage-guard',
+  stageAppDir: 'D:/dsh/dsh/stage-app',
+  stagewinDir: 'D:/dsh/workspace/default-workspace/stagewin',
+  nodeExe: 'D:/dsh/workspace/snowluma/app/node.exe',
+  logDir: 'D:/dsh/stage-guard',
   stagePort: 5462,
   windowPort: 5463,
   intervalMs: 30_000,

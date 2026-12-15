@@ -2,14 +2,14 @@
 
 舞台自启 + 守护插件。DSH 起来后自动把舞台拉齐，中途挂了按指数退避重拉。
 
-- 服务：`stage-app/server.mjs`（`localhost:<stagePort>`，端口见 `DEFAULTS.stagePort`，可用 `STAGE_*` 环境变量覆盖）
-- 窗口：`stagewin/` 的 Electron 透明窗（`localhost:<windowPort>`，端口见 `DEFAULTS.windowPort`）
-- 日志：`<guard-home>/guard.log`（每行一个动作，只在状态变化时写）
+- 服务：`D:\dsh\dsh\stage-app` 的 `server.mjs`（127.0.0.1:5462）
+- 窗口：`D:\dsh\workspace\default-workspace\stagewin` 的 Electron 透明窗（127.0.0.1:5463）
+- 日志：`D:\dsh\stage-guard\guard.log`（每行一个动作，只在状态变化时写）
 
 ## 装在哪
 
 ```
-<plugins>/dsh-stage-guard/                 ← 插件本体（本目录）
+D:\dsh\dsh\plugins\dsh-stage-guard\        ← 插件本体（本目录）
 profiles\desktop\package.json              ← dependencies + dsh.profile.bundles 已加 dsh-stage-guard
 profiles\desktop\node_modules\dsh-stage-guard → 指向上面目录的 junction
 ```
@@ -29,19 +29,19 @@ profiles\desktop\node_modules\dsh-stage-guard → 指向上面目录的 junction
 ## 手动起（宿主没重启时也能用）
 
 ```bash
-cd <plugins>/dsh-stage-guard
+cd D:/dsh/dsh/plugins/dsh-stage-guard
 node src/standalone.mjs            # 常驻守护，Ctrl+C 停
 node src/standalone.mjs --once     # 收敛一次就走（手动把服务/窗拉起来）
-node src/standalone.mjs --status   # 只看舞台/窗口两个端口通不通
+node src/standalone.mjs --status   # 只看 5462/5463 通不通
 node src/standalone.mjs --no-window
 ```
 
 ## 行为
 
-- 启动时：舞台端口通就认领、不通就 `spawn server.mjs` 并等 `/api/state`；窗口同理等 `/health`。
+- 启动时：5462 通就认领、不通就 `spawn server.mjs` 并等 `/api/state`；窗口同理等 `/health`。
 - 守护：每 30 秒看一次；检测到掉线立刻重拉，失败退避 5s → 15s → 45s → 2min。
 - 连续失败 5 次：写一行 `give-up` 后停手，不再无限重启（修好后重启 DSH 或删 `guard.lock`）。
-- 单实例：`<guard-home>/guard.lock` 记着当前守护 pid，第二个实例直接让位。
+- 单实例：`D:\dsh\stage-guard\guard.lock` 记着当前守护 pid，第二个实例直接让位。
 - 宿主卸载：`ctx.effect` 回收本插件拉起的子进程并释放锁；外部已在跑的进程不动。
 
 ## 自测
@@ -60,4 +60,4 @@ node test/give-up.test.mjs     # 假 server 必退：5 次退避后 givenUp=true
 - 检测延迟最多 30 秒（下一次 tick 才发现掉线），不是秒级。
 - 只认这两个入口；stage-app 或 stagewin 的启动方式变了（换 node、换 electron 路径），要改 `guard.mjs` 的 DEFAULTS。
 - 窗口必须去掉 `ELECTRON_RUN_AS_NODE` 才能起（DSH 环境里默认有，插件里已处理）。
-- 不负责窗口被用户手动最小化/隐藏的情况，只判进程与窗口端口。
+- 不负责窗口被用户手动最小化/隐藏的情况，只判进程与 5463 接口。

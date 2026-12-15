@@ -9,7 +9,7 @@
  *   ⑤ 连续 5 次 compress 的 deny/放行节奏与日志行；
  *   ⑥ 兜底 [auto] 仍写 days 并落盘。
  *
- * 只用临时目录，不碰真实记忆目录与日志。
+ * 只用临时目录，不碰 D:/yu-memory/days 与真实日志。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

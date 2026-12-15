@@ -5,11 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { fileURLToPath } from 'node:url'
-
-// CI 没有 DSH 运行时：把 team-ops 的存储层指到本地 fixture，插件逻辑仍走真实实现。
-process.env.DSH_TEAM_OPS_STATE = fileURLToPath(new URL('./fixtures/state-local.mjs', import.meta.url))
-const { createTeam, addSession, findTeam, listTeams, agentTeamsState } = await import('../lib/teams.mjs')
+import { createTeam, addSession, findTeam, listTeams, agentTeamsState } from '../lib/teams.mjs'
 
 function freshRoot() {
   return mkdtempSync(join(tmpdir(), 'team-ops-'))

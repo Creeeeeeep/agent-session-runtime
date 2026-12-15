@@ -1,11 +1,10 @@
 // 隔离自测：服务永远起不来时，5 次退避后必须停手，且只写一行 give-up。
 // 用必定退出的假 server、端口 5599，不碰真实舞台（5462/5463）。
 import { createGuard } from '../src/guard.mjs'
-import { fileURLToPath } from 'node:url'
 
-const logDir = fileURLToPath(new URL('./logs', import.meta.url))
+const logDir = 'D:/dsh/dsh/plugins/dsh-stage-guard/test/logs'
 const guard = createGuard({
-  stageAppDir: fileURLToPath(new URL('./app', import.meta.url)),
+  stageAppDir: 'D:/dsh/dsh/plugins/dsh-stage-guard/test/app',
   stagePort: 5599,
   windowPort: 5598,
   spawnWindow: false,
