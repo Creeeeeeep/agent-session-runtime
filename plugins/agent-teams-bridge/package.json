@@ -1,6 +1,7 @@
 {
   "name": "agent-teams-bridge",
   "version": "0.1.0",
+  "engines": { "dsh": ">=0.3.0-rc.2 <0.4.0-0" },
   "private": true,
   "type": "module",
   "description": "Attach existing DSH sessions to an AgentTeams roster and deliver captain dispatches to them.",

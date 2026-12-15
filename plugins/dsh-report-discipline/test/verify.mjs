@@ -6,6 +6,7 @@ import { apply, readConfig, SECTION_NAME, DEFAULTS } from '../src/index.mjs'
 import { DISCIPLINE_META, DISCIPLINE_TEXT } from '../src/discipline.mjs'
 
 const OUT = join(tmpdir(), 'report-discipline-verify')
+fs.mkdirSync(OUT, { recursive: true })
 const BASELINE = '# base system prompt（模拟现有会话）\n你是某个工程队的成员。\n'
 let passed = 0
 const ok = (name) => { passed += 1; console.log('PASS', name) }

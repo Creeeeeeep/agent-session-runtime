@@ -287,7 +287,9 @@ function installWorkspaceShim(ctx, agent, workspace) {
   shimmedAgents.add(agent)
   const shimmedAgent = workspaceProxy(agent, workspace)
   let installed = 0
-  for (const schema of tools.schemas()) {
+  // DSH 0.3 起 tools.schemas() 被 tools.getAll() 取代；保留旧调用做 0.2 兜底。
+  const entries = typeof tools.getAll === 'function' ? tools.getAll() : tools.schemas()
+  for (const schema of entries) {
     const name = schema?.name
     if (typeof name !== 'string' || !name.startsWith('agent_teams_') || name.startsWith('agent_teams_bridge')) continue
     const definition = tools.get(name)
