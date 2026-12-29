@@ -49,3 +49,46 @@ test('onError 自己抛错不会打断队列', async () => {
   await assert.rejects(q.run('x', async () => { throw new Error('task failed'); }), /task failed/);
   assert.equal(await q.run('x', async () => 'still works'), 'still works');
 });
+
+test('任务超时后协作取消，旧结果不能覆盖后来已提交的结果', async () => {
+  const q = new KeyedQueue({ timeoutMs: 30 });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const writes = [];
+  let lateResult;
+  const first = q.runWithSignal('a', (signal) => {
+    lateResult = gate.then(() => {
+      signal.throwIfAborted();
+      writes.push('old');
+    });
+    return lateResult;
+  });
+  const second = q.runWithSignal('a', (signal) => {
+    signal.throwIfAborted();
+    writes.push('new');
+  });
+  await assert.rejects(first, /queue timeout/);
+  await second;
+  release();
+  await assert.rejects(lateResult, /queue timeout/);
+  assert.deepEqual(writes, ['new']);
+  assert.equal(q.stats().failed, 1);
+  assert.equal(q.tails.size, 0);
+});
+
+test('队尾只在最后一个任务结束后释放，失败和一次性会话都能清理', async () => {
+  const q = new KeyedQueue({ timeoutMs: 0 });
+  const first = q.run('busy', () => 1);
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const second = q.run('busy', () => pending);
+  await first;
+  assert.equal(q.tails.has('busy'), true);
+  await Promise.all(Array.from({ length: 500 }, (_, i) => q.run(String(i), () => i)));
+  await assert.rejects(q.run('failed', () => { throw new Error('failed'); }));
+  assert.deepEqual([...q.tails.keys()], ['busy']);
+  release();
+  await second;
+  assert.equal(q.tails.size, 0);
+  assert.equal(q.stats().pending, 0);
+});

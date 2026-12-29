@@ -48,7 +48,7 @@ export function createMockHost({ reply = (text) => `收到：${text}` } = {}) {
           if (!s) throw new Error('session not found');
           return { sessionId: s.id, model: s.model, messages: s.turns.slice(-20) };
         }
-        case 'session.modelCatalog':
+        case 'session/modelCatalog':
           return { groups: [{ id: 'demo', models: state.models }] };
         default:
           throw new Error(`unknown rpc: ${method}`);

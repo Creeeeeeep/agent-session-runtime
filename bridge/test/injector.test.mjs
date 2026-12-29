@@ -66,3 +66,17 @@ test('空文本/空数组不产生条目', () => {
 test('状态 TTL 常量是 7 天', () => {
   assert.equal(STATE_TTL_DAYS, 7);
 });
+
+test('条目数量增多时重要性优先于写入位置', () => {
+  const recent = Array.from({ length: 20 }, (_, i) => entry({ text: String(i) }));
+  const out = buildInjection([entry({ text: '重要', importance: 1 }), ...recent]);
+  assert.deepEqual(out.text.split('\n').slice(0, 2), ['· 重要', '· 19']);
+});
+
+test('多条记忆的换行符也计入预算', () => {
+  const items = [entry({ text: '甲' }), entry({ text: '乙' })];
+  assert.equal(buildInjection(items, { budget: 6 }).injected, 1);
+  const out = buildInjection(items, { budget: 7 });
+  assert.equal(out.injected, 2);
+  assert.equal(out.chars, out.text.length);
+});
