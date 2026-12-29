@@ -7,7 +7,7 @@
 //
 // 不重写协议、不改 stage-app 源码；只 spawn 现成的入口。
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, appendFileSync, readFileSync, writeFileSync, rmSync, openSync } from 'node:fs'
+import { existsSync, mkdirSync, appendFileSync, readFileSync, writeFileSync, rmSync, openSync, closeSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { randomBytes } from 'node:crypto'
@@ -18,10 +18,10 @@ const DEFAULTS = {
   // 宿主/守护退出时要不要把「我们拉起的」舞台进程一起收掉。
   // 默认 false：舞台独立于 DSH 活着，DSH 关掉它还在；下次启动接管已在跑的，不拉第二份。
   reapOnExit: false,
-  stageAppDir: 'D:/dsh/dsh/stage-app',
-  stagewinDir: 'D:/dsh/workspace/default-workspace/stagewin',
-  nodeExe: 'D:/dsh/workspace/snowluma/app/node.exe',
-  logDir: 'D:/dsh/stage-guard',
+  stageAppDir: process.env.STAGE_APP_DIR || 'stage-app',
+  stagewinDir: process.env.STAGEWIN_DIR || 'stagewin',
+  nodeExe: process.env.STAGE_NODE_EXE || process.execPath,
+  logDir: process.env.STAGE_GUARD_LOG_DIR || 'data/stage-guard',
   stagePort: 5462,
   windowPort: 5463,
   intervalMs: 30_000,
@@ -161,21 +161,26 @@ export function createGuard(overrides = {}) {
       return null
     }
     ensureDir()
-    const out = openAppend(outFile)
     // 令牌先定下来再 spawn：文件里有就用文件的，没有就生成写盘。否则每次重启换暗号，插件就对不上了。
     const tokenInfo = ensureStageToken()
-    const child = spawn(cfg.nodeExe, ['server.mjs'], {
-      cwd: cfg.stageAppDir,
-      detached: true,
-      windowsHide: true,
-      stdio: ['ignore', out, out],
-      env: {
-        ...process.env,
-        STAGE_PORT: String(cfg.stagePort),
-        STAGE_TOKEN: tokenInfo.token,
-        STAGE_TOKEN_FILE: tokenInfo.file,
-      },
-    })
+    const out = openAppend(outFile)
+    let child
+    try {
+      child = spawn(cfg.nodeExe, ['server.mjs'], {
+        cwd: cfg.stageAppDir,
+        detached: true,
+        windowsHide: true,
+        stdio: ['ignore', out, out],
+        env: {
+          ...process.env,
+          STAGE_PORT: String(cfg.stagePort),
+          STAGE_TOKEN: tokenInfo.token,
+          STAGE_TOKEN_FILE: tokenInfo.file,
+        },
+      })
+    } finally {
+      if (typeof out === 'number') closeSync(out)
+    }
     child.unref()
     child.on('exit', (code) => {
       if (state.server.child === child) {

@@ -5,8 +5,8 @@
  * `tools/pre-execute` 瀑布能在 compress 真正执行前拦一刀。这里用一个独立插件
  * 做三件事，一行也不改 bili 与 surfcore：
  *
- *   1. 注册 `fold_diary` 工具：把一段第一人称日记追加进 D:\yu-memory\days\<今天>.md，
- *      用与 mem.py 相同的全局文件锁 D:\yu-memory\.lock。
+ *   1. 注册 `fold_diary` 工具：把一段第一人称日记追加进记忆目录的 days/<今天>.md，
+ *      用与记忆库相同的全局文件锁。
  *   2. `tools/pre-execute`：本会话第一次 compress 前要求先写日记；写不了、超时、
  *      或同一会话已经被拦过 maxDenies 次 → 一律放行（fail-open，绝不拖垮压缩）。
  *   3. `tools/post-execute`：compress 成功而本会话没有日记 → 追加一行第三人称兜底
@@ -26,16 +26,16 @@ const DEFAULTS = {
   maxChars: 400,
   failOpenMs: 3000,
   maxDenies: 2,
-  daysDir: 'D:/yu-memory/days',
-  lockPath: 'D:/yu-memory/.lock',
+  daysDir: process.env.MEMORY_DAYS_DIR || 'data/memory/days',
+  lockPath: process.env.MEMORY_LOCK_PATH || 'data/memory/.lock',
   // t1109：一次性诊断（默认关）。只在打开时往 probeFile 追行，不加常态延迟。
   probeAgents: false,
-  probeFile: 'D:/dsh/workspace/default-workspace/.scratch/t1099/agents-probe.log',
+  probeFile: process.env.FOLD_DIARY_PROBE_FILE || 'data/logs/agents-probe.log',
   // t1263：门闩窗口——每 N 次压缩或 30 分钟重新武装一次，而不是「本会话写过一次就永久放行」。
   denyEveryN: 5,
   denyResetMs: 30 * 60 * 1000,
   // t1263：插件自己的持久化日志（[deny]/[miss]/[auto]/[sub]/[fail]/[rearm]），不再只进 ctx.logger。
-  logFile: 'D:/dsh/logs/fold-diary.log',
+  logFile: process.env.FOLD_DIARY_LOG_FILE || 'data/logs/fold-diary.log',
 }
 
 const LOCK_RETRIES = 20
@@ -428,7 +428,7 @@ export async function apply(ctx, rawConfig) {
   const foldTool = toRegistryTool({
     name: 'fold_diary',
     description:
-      '压缩（compress）之前写一段第一人称日记，追加到 D:/yu-memory/days/<今天>.md。' +
+      '压缩（compress）之前写一段第一人称日记，追加到配置的记忆日页。' +
       '写清三件事：我在追什么、当时怎么想、下次接什么。content 必填（≤maxChars）；' +
       'ranges 可填要折掉的 mNNNNN 区间，block 可填块 id。',
     parameters: {

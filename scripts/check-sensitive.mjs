@@ -6,9 +6,10 @@
 //
 // 用法：node scripts/check-sensitive.mjs [--selftest]
 import { readdirSync, readFileSync, statSync, existsSync, writeFileSync, unlinkSync } from 'node:fs';
-import { join, extname } from 'node:path';
+import { join, extname, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const root = fileURLToPath(new URL('..', import.meta.url));
 const textExts = new Set(['.js', '.mjs', '.cjs', '.py', '.md', '.json', '.txt', '.yml', '.yaml', '.html', '.css']);
 
 // 敏感词由片段拼出，源码里不出现完整词，避免脚本自己被自己的规则命中。
@@ -41,7 +42,7 @@ const SELFTEST_FILE = join(root, '_selftest_probe.txt');
 if (SELFTEST) {
   // 样例用片段拼出，避免脚本自己命中自己的规则
   const samples = ['D:' + '/' + 'tmp/x', 'C:' + String.fromCharCode(92) + 'Users/probe', '/' + 'home/probe/x', 'data/memory/x.json'];
-  writeFileSync(SELFTEST_FILE, samples.join('\n') + '\n');
+  writeFileSync(SELFTEST_FILE, samples.join('\n') + '\n', { flag: 'wx' });
 }
 
 const hits = [];
@@ -61,13 +62,13 @@ function walk(dir) {
         if (label === '邮箱' && /@example\.(com|org)$/i.test(m[0])) continue;
         if (label === '手机号' && m[0] === '13800138000') continue;
         if (label === '学号/证件号' && m[0] === '11010519491231002X') continue;
-        hits.push({ file: p.replace(root, ''), line: i + 1, label, sample: m[0].slice(0, 32) });
+        hits.push({ file: relative(root, p), line: i + 1, label });
       }
       for (const word of secretWords) {
-        if (line.includes(word)) hits.push({ file: p.replace(root, ''), line: i + 1, label: '会话令牌', sample: word });
+        if (line.includes(word)) hits.push({ file: relative(root, p), line: i + 1, label: '会话令牌' });
       }
       for (const word of extra) {
-        if (word && line.includes(word)) hits.push({ file: p.replace(root, ''), line: i + 1, label: '本机补充词', sample: String(word).slice(0, 16) });
+        if (word && line.includes(word)) hits.push({ file: relative(root, p), line: i + 1, label: '本机补充词' });
       }
     });
   }
@@ -92,5 +93,5 @@ if (hits.length === 0) {
   process.exit(0);
 }
 console.error(`check-sensitive: ${hits.length} 处命中`);
-for (const h of hits) console.error(`${h.file}:${h.line} [${h.label}] ${h.sample}`);
+for (const h of hits) console.error(`${h.file}:${h.line} [${h.label}]`);
 process.exit(1);
