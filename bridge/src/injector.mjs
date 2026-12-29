@@ -36,19 +36,21 @@ export function buildInjection(entries, { budget = 6000, now = Date.now(), state
   }
 
   const ranked = kept
-    .map((e, i) => ({ e, i, score: (e.pinned ? 1e6 : 0) + Number(e.importance || 0) * 10 + i }))
-    .sort((a, b) => b.score - a.score);
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => Number(Boolean(b.e.pinned)) - Number(Boolean(a.e.pinned))
+      || Number(b.e.importance || 0) - Number(a.e.importance || 0)
+      || b.i - a.i);
 
   const lines = [];
   let used = 0;
   let truncated = 0;
   for (const { e } of ranked) {
     const line = formatLine(e);
-    if (used + line.length > budget) { truncated += 1; continue; }
+    const cost = line.length + (lines.length ? 1 : 0);
+    if (used + cost > budget) { truncated += 1; continue; }
     lines.push(line);
-    used += line.length;
+    used += cost;
   }
-  for (const d of dropped) if (d.reason === 'state-expired') truncated += 0;
 
   return {
     text: lines.join('\n'),

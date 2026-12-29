@@ -14,7 +14,7 @@
 export class KeyedQueue {
   /**
    * @param {object} opts
-   * @param {number} [opts.timeoutMs=120000] 单个任务超时；超时不会取消已发出的 fetch，只让调用方先失败
+   * @param {number} [opts.timeoutMs=120000] 超时后通知协作式任务取消，队列继续执行
    * @param {(err: Error, key: string) => void} [opts.onError] 任务抛错时的回调（不影响后续任务）
    */
   constructor({ timeoutMs = 120000, onError = () => {} } = {}) {
@@ -32,6 +32,17 @@ export class KeyedQueue {
    * 同一 key 的任务按调用顺序执行；不同 key 并发。
    */
   run(key, fn) {
+    // 保留原接口的零参数调用方式。
+    return this.runWithSignal(key, () => fn());
+  }
+
+  /**
+   * 给任务独立的 AbortSignal。异步调用应传递 signal，提交结果前调用
+   * signal.throwIfAborted()。已经产生的外部副作用无法由队列撤销。
+   * @param {string} key
+   * @param {(signal: AbortSignal) => unknown} fn
+   */
+  runWithSignal(key, fn) {
     const prev = this.tails.get(key) ?? Promise.resolve();
     this.depth.set(key, (this.depth.get(key) ?? 0) + 1);
     this.total += 1;
@@ -46,8 +57,12 @@ export class KeyedQueue {
       })
       .finally(() => {
         const left = (this.depth.get(key) ?? 1) - 1;
-        if (left <= 0) this.depth.delete(key);
-        else this.depth.set(key, left);
+        if (left === 0) {
+          this.depth.delete(key);
+          this.tails.delete(key);
+        } else {
+          this.depth.set(key, left);
+        }
       });
 
     // 队尾用「已结算」的 promise，避免未捕获拒绝
@@ -56,13 +71,18 @@ export class KeyedQueue {
   }
 
   #withTimeout(fn) {
-    if (!this.timeoutMs || this.timeoutMs <= 0) return Promise.resolve().then(fn);
+    const controller = new AbortController();
+    const work = Promise.resolve().then(() => fn(controller.signal));
+    if (!this.timeoutMs || this.timeoutMs <= 0) return work;
     let timer;
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`queue timeout after ${this.timeoutMs}ms`)), this.timeoutMs);
-      timer.unref?.();
+      timer = setTimeout(() => {
+        const error = new Error(`queue timeout after ${this.timeoutMs}ms`);
+        reject(error);
+        controller.abort(error);
+      }, this.timeoutMs);
     });
-    return Promise.race([Promise.resolve().then(fn), timeout]).finally(() => clearTimeout(timer));
+    return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
   }
 
   stats() {

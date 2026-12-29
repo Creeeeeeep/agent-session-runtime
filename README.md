@@ -1,10 +1,27 @@
 # agent-session-runtime
 
-一套「在 DSH 宿主上运行多 Agent 会话」的运行时骨架：桥接并发、长期记忆、插件生态、失败恢复。
-原系统是一个常驻服务——从网关拉消息、按会话排队、注入长期记忆、调用模型、把回复发回去，
-并处理重启、限流、会话切换这些线上问题。
+同一个会话里的两条消息需要排队，其他会话可以同时处理。网关如果把同一条未读消息返回三次，宿主应该收到几次？
 
-一页版项目说明：[docs/project-note.pdf](docs/project-note.pdf)
+## 快速开始
+
+在仓库根目录执行以下命令。需要 Node.js 20 或以上版本，演示使用内存宿主，无需安装 DSH、配置密钥或连接聊天服务。
+
+```bash
+node mock/run.mjs
+```
+
+```text
+seq=1 提交前失败 → 重试成功 → 重放跳过，收到 1 条回复
+mock ok（15 项检查通过）
+```
+
+[演示代码](mock/run.mjs) 用同一条合成消息串起轮询、会话队列、记忆注入、提示词组装、宿主调用和去重。检查直接读取模拟宿主收到的内容，确认没有带入其他会话、已过期或已屏蔽的记忆。
+
+这里模拟的是请求提交前已知失败的情况。如果远端已经接收请求但回执丢失，需要额外的幂等键或状态查询。
+
+[架构说明](docs/architecture.md) · [设计取舍](docs/design-notes.md) · [项目摘要](docs/project-note.pdf) · [自动检查](https://github.com/Creeeeeeep/agent-session-runtime/actions)
+
+## 公开范围
 
 这个仓库是从原系统（约 6 万行）里抽出的**可读子集**，共约 1.27 万行（含测试与文档）：
 
@@ -14,14 +31,13 @@
 - **7 个自研 DSH 插件**：多 Agent 组队、清单自愈、折前日记、舞台守护、检索探针、
   回执纪律、会话挂载。
 
-它不连接任何真实服务，`node mock/run.mjs` 即可在本地跑通全链路；插件部分是真实在用的代码，
-只依赖 DSH 插件 API。代码来源与许可见 [NOTICE](NOTICE) 与 [docs/SOURCES.md](docs/SOURCES.md)。
+插件的实际运行依赖 DSH 宿主，公开版本使用可配置的目录。代码来源与许可见 [NOTICE](NOTICE) 与 [docs/SOURCES.md](docs/SOURCES.md)。
 
 ```
 bridge/src/   桥接核心（队列、轮询、记忆注入、Prompt 组装、宿主 RPC、会话切换、令牌账本、容错）
 memory/       记忆库 Python 侧（检索、同义词、脱敏规则）
 plugins/      7 个自研 DSH 插件
-mock/         内存版宿主 + 一键演示（12 项断言）
+mock/         内存版宿主 + 一键演示（15 项断言）
 docs/         架构、设计取舍、记忆链、来源与许可
 scripts/      脱敏自检
 ```
@@ -31,6 +47,8 @@ scripts/      脱敏自检
 **问题**：两条消息同时到达同一会话时，两个回合会抢同一份会话状态，表现为回答串台、上下文互相覆盖；而不同用户之间又不能互相阻塞。
 
 **设计**：`KeyedQueue`（`bridge/src/queue.mjs`）以会话 key 为粒度维护队尾 Promise —— 同 key 追加到上一条之后，不同 key 独立并发。每个任务有超时；任务失败只影响自己，不阻塞后续任务；失败通过 `onError` 回调上报，不吞掉。
+
+**超时边界**。需要取消的任务可使用 `queue.runWithSignal(key, async (signal) => { … })`。把信号传给支持取消的 I/O，在最终写入前调用 `signal.throwIfAborted()`。旧接口 `run(key, fn)` 保留零参数回调。队列超时不会撤销已经发生的外部操作，未处理信号的任务仍可能继续运行。最后一个任务结算后，队列释放对应的 key。
 
 **怎么验**：`node mock/run.mjs` 里并发提交 `a1/a2/b1` 三个任务，断言同 key 顺序不变（`order.indexOf('a1') < order.indexOf('a2')`）。
 
@@ -63,7 +81,7 @@ scripts/      脱敏自检
 - 重试（`bridge/src/failover.mjs`）：仅 429/5xx/网络错误重试，指数退避带抖动；连续失败进入冷却期，期间快速失败；
 - 令牌账本（`bridge/src/token-ledger.js`）：按时间桶聚合 input/output/cache token，重放事件时幂等累加；`model-prices.js` 用公开价目表折算成本。
 
-**怎么验**：mock 演示连续两次轮询同一批消息，断言第二次不再交付；`failover` 可用注入的 `sleeper` 做无等待测试。
+**怎么验**：mock 演示连续三次轮询同一条消息，分别验证提交前失败、重试成功和重放去重；`failover` 可用注入的 `sleeper` 做无等待测试。
 
 ## 插件：把工程纪律做成宿主能力
 
@@ -100,28 +118,17 @@ flowchart LR
 [`docs/design-notes.md`](docs/design-notes.md)。记忆链（原文、卡、注入、夜间衰减）的完整流程见
 [`docs/memory.md`](docs/memory.md)。
 
-## 快速开始
-
-要求 Node.js ≥ 20（CI 矩阵 20/22），无第三方依赖；命令按 bash 写法给出：
-
-```bash
-node mock/run.mjs                    # 期望输出：mock ok（12 项检查通过）
-node --test bridge/test/*.test.mjs   # 桥接单元测试（105 项）
-node scripts/check-sensitive.mjs     # 脱敏自检，期望 0 命中
-python -m py_compile memory/*.py     # 记忆库语法检查
-```
-
 ## 测试
 
-只用 Node 内置的 `node:test` + `node:assert`，无第三方测试依赖：
+以下命令使用 Bash 语法。只用 Node 内置的 `node:test` + `node:assert`，无第三方测试依赖：
 
 ```bash
-node --test bridge/test/*.test.mjs             # 105 项
+node --test bridge/test/*.test.mjs             # 110 项
 node --test plugins/dsh-fold-diary/tests/*.test.mjs       # 4 个插件
 node --test plugins/dsh-research-probe/test/*.test.mjs
 node --test plugins/dsh-stage-guard/test/*.test.mjs
 node --test plugins/dsh-team-ops/test/*.test.mjs
-node mock/run.mjs                              # 端到端演示，12 项断言
+node mock/run.mjs                              # 端到端演示，15 项断言
 node scripts/check-sensitive.mjs               # 脱敏自检
 python -m py_compile memory/*.py               # 记忆库语法检查
 ```
@@ -174,7 +181,7 @@ DSH 宿主本体（闭源商业软件，仅通过 RPC 调用，不复制代码�
 
 仓库内不含：真实 QQ 号/账号 ID（统一替换为 `10001`–`10004`）、Cookie/token、个人姓名与称呼、绝对路径与用户名、内网地址与端口、真实聊天记录、个人记忆正文。示例中的个人事实（如「在准备面试」）均为演示数据。
 
-`node scripts/check-sensitive.mjs` 会对全仓做一次模式扫描（邮箱、手机号、QQ 号段、学号/证件号、API 密钥、会话 Cookie/令牌、绝对路径、内网地址端口、记忆条目 id 等），命中即非零退出。脚本自身也在扫描范围内，不跳过自己；只在本机存在、不宜进仓库的人名等词放在仓库根目录的 `.sensitive-extra.json`（已 gitignore，格式为字符串数组），脚本发现它会一并扫描。
+`node scripts/check-sensitive.mjs` 会对全仓做一次模式扫描（邮箱、手机号、QQ 号段、学号/证件号、API 密钥、会话 Cookie/令牌、绝对路径、内网地址端口、记忆条目 id 等），命中即非零退出。日志只列相对路径、行号和类别，省略匹配内容。脚本自身也在扫描范围内，不跳过自己；只在本机存在、不宜进仓库的人名等词放在仓库根目录的 `.sensitive-extra.json`（已 gitignore，格式为字符串数组），脚本发现它会一并扫描。
 
 ## 已知限制
 
